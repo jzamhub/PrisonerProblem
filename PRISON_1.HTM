@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>100 Prisoners Problem — Cycle Strategy Visualizer</title>
+<style>
+  :root {
+    --bg: #12151c; --panel: #1b2029; --border: #2c3442;
+    --text: #e6e9ef; --muted: #8b93a3; --accent: #5aa9ff;
+    --good: #3ecf8e; --bad: #ff5c6c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; max-width: 900px; line-height: 1.5; }
+  .layout { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  canvas { display: block; border-radius: 6px; cursor: pointer; }
+  .side { width: 340px; display: flex; flex-direction: column; gap: 14px; }
+  button {
+    background: var(--accent); color: #0b1220; border: 0; border-radius: 6px;
+    padding: 8px 14px; font-weight: 600; font-size: 13px; cursor: pointer;
+  }
+  button.secondary { background: #2c3442; color: var(--text); }
+  button:disabled { opacity: .45; cursor: default; }
+  select {
+    background: #2c3442; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px; font-size: 13px;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .stat-big { font-size: 34px; font-weight: 700; }
+  .stat-label { color: var(--muted); font-size: 12px; }
+  .legend { font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  #walkLog { font-family: Consolas, monospace; font-size: 12px; max-height: 150px; overflow-y: auto; line-height: 1.6; }
+  #walkLog .ok { color: var(--good); } #walkLog .fail { color: var(--bad); }
+  .bar-wrap { background: #2c3442; border-radius: 6px; height: 26px; position: relative; overflow: hidden; margin-top: 8px; }
+  .bar { background: var(--good); height: 100%; width: 0%; transition: width .15s; }
+  .theory-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffd166; }
+  .verdict { font-size: 14px; font-weight: 600; margin-top: 6px; }
+  h3 { margin: 0 0 8px; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<h1>100 Prisoners Problem — Cycle-Following Strategy</h1>
+<div class="sub">
+  Each prisoner <b>p</b> opens box <b>p</b>, reads the number inside, then opens that box, and so on —
+  at most N/2 opens. This follows a <b>cycle</b> of the hidden permutation, so prisoner p succeeds
+  exactly when their cycle has length &le; N/2. All prisoners succeed iff the permutation has no cycle
+  longer than N/2 — probability &asymp; 1 &minus; ln 2 &asymp; 30.7%. Boxes are colored by cycle;
+  cycles longer than N/2 get a red border (they doom everyone). <b>Click a box</b> to watch that
+  prisoner's walk.
+</div>
+
+<div class="layout">
+  <div class="panel">
+    <div class="row" style="margin-bottom:10px">
+      <label class="stat-label">Prisoners:</label>
+      <select id="nSelect">
+        <option value="10">10</option>
+        <option value="50">50</option>
+        <option value="100" selected>100</option>
+        <option value="500">500</option>
+        <option value="1000">1,000</option>
+        <option value="2000">2,000</option>
+        <option value="5000">5,000</option>
+        <option value="10000">10,000</option>
+      </select>
+      <button id="shuffleBtn">New random boxes</button>
+      <button id="allBtn" class="secondary">Walk all prisoners</button>
+    </div>
+    <canvas id="grid" width="640" height="640"></canvas>
+    <div class="legend" style="margin-top:10px">
+      <span class="swatch" style="background:#666"></span>box index (top-left) / hidden number revealed when opened &nbsp;
+      <span class="swatch" style="border:2px solid var(--bad)"></span>cycle &gt; N/2 → guaranteed group failure
+    </div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <h3>Prisoner walk</h3>
+      <div class="stat-label" id="walkHint">Click any box to trace that prisoner's search.</div>
+      <div id="walkLog"></div>
+    </div>
+
+    <div class="panel">
+      <h3>Monte Carlo: does the whole group survive?</h3>
+      <div class="row">
+        <button id="simBtn">Run 10,000 trials</button>
+        <button id="simResetBtn" class="secondary">Reset</button>
+      </div>
+      <div style="display:flex; gap:24px; margin-top:12px">
+        <div><div class="stat-big" id="simRate">–</div><div class="stat-label">group success rate</div></div>
+        <div><div class="stat-big" id="simCount">0</div><div class="stat-label">trials run</div></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar" id="simBar"></div>
+        <div class="theory-line" id="theoryLine"></div>
+      </div>
+      <div class="stat-label" style="margin-top:6px">
+        yellow line = exact theory for this N: <span id="theoryVal"></span>
+        (random guessing would be (1/2)<sup>N</sup> &asymp; 0%)
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:20px; max-width: 1010px">
+  <h3>Success probability vs. number of prisoners</h3>
+  <div class="stat-label" style="margin-bottom:8px">
+    Exact: P(N) = 1 &minus; &Sigma;<sub>k=N/2+1</sub><sup>N</sup> 1/k (even N, log-scale X).
+    Dashed line = limit 1 &minus; ln 2 &asymp; 30.69%. Hover for values.
+  </div>
+  <canvas id="chart" width="980" height="320" style="cursor: crosshair"></canvas>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('grid');
+  const ctx = canvas.getContext('2d');
+  let N = 100, cols, cell, perm = [], cycleOf = [], cycleLen = [], cycleColor = [];
+  let opened = new Set();          // boxes currently shown open (during a walk)
+  let pathEdges = [];              // [from, to] arrows of current walk
+  let animTimer = null;
+
+  // ---------- permutation / cycles ----------
+  function shuffle() {
+    perm = Array.from({length: N}, (_, i) => i);
+    for (let i = N - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [perm[i], perm[j]] = [perm[j], perm[i]];
+    }
+    computeCycles();
+    clearWalk();
+    draw();
+    showVerdict();
+  }
+
+  function computeCycles() {
+    cycleOf = new Array(N).fill(-1);
+    cycleLen = [];
+    let id = 0;
+    for (let i = 0; i < N; i++) {
+      if (cycleOf[i] !== -1) continue;
+      let len = 0, j = i;
+      while (cycleOf[j] === -1) { cycleOf[j] = id; j = perm[j]; len++; }
+      cycleLen[id] = len;
+      id++;
+    }
+    cycleColor = cycleLen.map((_, k) => `hsl(${(k * 137.508) % 360} 45% 30%)`);
+  }
+
+  function longestCycle() { return Math.max(...cycleLen); }
+
+  // ---------- drawing ----------
+  function boxCenter(i) {
+    const r = Math.floor(i / cols), c = i % cols;
+    return [c * cell + cell / 2, r * cell + cell / 2];
+  }
+
+  function draw() {
+    const W = canvas.width;
+    ctx.clearRect(0, 0, W, canvas.height);
+    const pad = Math.max(.5, cell * .06);
+    const rad = Math.max(1, Math.min(6, (cell - 2 * pad) / 4));
+    const tiny = cell < 22;                     // too small for text
+    for (let i = 0; i < N; i++) {
+      const r = Math.floor(i / cols), c = i % cols;
+      const x = c * cell + pad, y = r * cell + pad, s = cell - 2 * pad;
+      const doomed = cycleLen[cycleOf[i]] > N / 2;
+      ctx.fillStyle = opened.has(i) && tiny ? '#ffd166' : cycleColor[cycleOf[i]];
+      ctx.strokeStyle = doomed ? '#ff5c6c' : '#2c3442';
+      ctx.lineWidth = doomed ? Math.min(2.5, Math.max(.6, cell * .08)) : Math.max(.4, cell * .03);
+      roundRect(x, y, s, s, rad); ctx.fill(); ctx.stroke();
+
+      if (!tiny) {
+        // box index, top-left (1-based)
+        ctx.fillStyle = 'rgba(230,233,239,.55)';
+        ctx.font = `${Math.max(8, cell * .17)}px Segoe UI`;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+        ctx.fillText(i + 1, x + 4, y + 3);
+
+        // hidden number, shown if opened
+        if (opened.has(i)) {
+          ctx.fillStyle = '#fff';
+          ctx.font = `bold ${Math.max(11, cell * .32)}px Segoe UI`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(perm[i] + 1, x + s / 2, y + s / 2 + cell * .06);
+        }
+      }
+    }
+    // arrows of current walk
+    for (const [a, b] of pathEdges) drawArrow(a, b);
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawArrow(a, b) {
+    const [x1, y1] = boxCenter(a), [x2, y2] = boxCenter(b);
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const off = cell * .32;
+    const sx = x1 + Math.cos(ang) * off, sy = y1 + Math.sin(ang) * off;
+    const ex = x2 - Math.cos(ang) * off, ey = y2 - Math.sin(ang) * off;
+    ctx.strokeStyle = '#ffd166'; ctx.fillStyle = '#ffd166'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - 8 * Math.cos(ang - .45), ey - 8 * Math.sin(ang - .45));
+    ctx.lineTo(ex - 8 * Math.cos(ang + .45), ey - 8 * Math.sin(ang + .45));
+    ctx.closePath(); ctx.fill();
+  }
+
+  // ---------- prisoner walk animation ----------
+  function clearWalk() {
+    if (animTimer) { clearInterval(animTimer); animTimer = null; }
+    opened.clear(); pathEdges = [];
+    document.getElementById('walkLog').innerHTML = '';
+  }
+
+  function walkPrisoner(p) {           // p is 0-based
+    clearWalk(); draw();
+    const log = document.getElementById('walkLog');
+    document.getElementById('walkHint').textContent =
+      `Prisoner ${p + 1} — cycle length ${cycleLen[cycleOf[p]]}, limit ${N / 2} opens`;
+    let cur = p, tries = 0, done = false;
+    const verbose = N <= 200;                          // per-open log only for small N
+    const stepsPerTick = Math.max(1, Math.floor(N / 200));
+    const delay = N <= 100 ? 90 : 30;
+    animTimer = setInterval(() => {
+      for (let k = 0; k < stepsPerTick && !done; k++) {
+        tries++;
+        opened.add(cur);
+        const found = perm[cur] === p;
+        if (verbose) {
+          log.innerHTML += `open box ${cur + 1} → find ${perm[cur] + 1}` +
+            (found ? ' <span class="ok">✓ own number!</span>' : '') + '<br>';
+        }
+        if (!found) pathEdges.push([cur, perm[cur]]);
+        if (found) {
+          log.innerHTML += `<span class="ok">SUCCESS in ${tries} opens.</span>`;
+          done = true;
+        } else if (tries >= N / 2) {
+          log.innerHTML += `<span class="fail">FAILED — ${N / 2} opens used, number not found.</span>`;
+          done = true;
+        } else {
+          cur = perm[cur];
+        }
+      }
+      if (!verbose && !done) log.innerHTML = `opens so far: ${tries} / ${N / 2}<br>`;
+      draw();
+      log.scrollTop = log.scrollHeight;
+      if (done) { clearInterval(animTimer); animTimer = null; }
+    }, delay);
+  }
+
+  function walkAll() {                 // instant summary, no animation
+    clearWalk();
+    let fails = 0;
+    for (let p = 0; p < N; p++) if (cycleLen[cycleOf[p]] > N / 2) fails++;
+    const log = document.getElementById('walkLog');
+    document.getElementById('walkHint').textContent = 'All prisoners walked their cycles:';
+    log.innerHTML = fails === 0
+      ? `<span class="ok">All ${N} prisoners found their number. Group survives!</span>`
+      : `<span class="fail">${fails} prisoners sit on a cycle longer than ${N / 2} — they (and thus the group) fail.</span>`;
+    draw();
+  }
+
+  function showVerdict() {
+    const v = document.getElementById('verdict');
+    const L = longestCycle();
+    v.innerHTML = L <= N / 2
+      ? `Longest cycle: ${L} ≤ ${N / 2} → <span style="color:var(--good)">this arrangement is a GROUP WIN</span>`
+      : `Longest cycle: ${L} > ${N / 2} → <span style="color:var(--bad)">this arrangement is a GROUP LOSS</span>`;
+  }
+
+  // ---------- Monte Carlo ----------
+  let simWins = 0, simTotal = 0, simRunning = false;
+
+  function trialSucceeds(n) {
+    const a = Array.from({length: n}, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    const seen = new Array(n).fill(false);
+    for (let i = 0; i < n; i++) {
+      if (seen[i]) continue;
+      let len = 0, j = i;
+      while (!seen[j]) { seen[j] = true; j = a[j]; len++; }
+      if (len > n / 2) return false;
+    }
+    return true;
+  }
+
+  function theory(n) {                 // exact: 1 - sum_{k=n/2+1}^{n} 1/k
+    let s = 0;
+    for (let k = n / 2 + 1; k <= n; k++) s += 1 / k;
+    return 1 - s;
+  }
+
+  function updateSimUI() {
+    const rate = simTotal ? simWins / simTotal : 0;
+    document.getElementById('simRate').textContent = simTotal ? (rate * 100).toFixed(2) + '%' : '–';
+    document.getElementById('simCount').textContent = simTotal.toLocaleString();
+    document.getElementById('simBar').style.width = (rate * 100) + '%';
+  }
+
+  function runSim() {
+    if (simRunning) return;
+    simRunning = true;
+    document.getElementById('simBtn').disabled = true;
+    let remaining = 10000;
+    const step = () => {
+      const batch = Math.min(Math.max(20, Math.floor(2e6 / N)), 400, remaining);
+      for (let t = 0; t < batch; t++) { if (trialSucceeds(N)) simWins++; simTotal++; }
+      remaining -= batch;
+      updateSimUI();
+      if (remaining > 0) requestAnimationFrame(step);
+      else { simRunning = false; document.getElementById('simBtn').disabled = false; }
+    };
+    requestAnimationFrame(step);
+  }
+
+  function resetSim() { simWins = 0; simTotal = 0; updateSimUI(); }
+
+  function updateTheory() {
+    const th = theory(N);
+    document.getElementById('theoryVal').textContent = (th * 100).toFixed(2) + '%';
+    document.getElementById('theoryLine').style.left = (th * 100) + '%';
+  }
+
+  // ---------- probability chart ----------
+  const chart = document.getElementById('chart');
+  const cctx = chart.getContext('2d');
+  const NMAX = 10000;
+  const H = new Float64Array(NMAX + 1);            // harmonic numbers
+  for (let k = 1; k <= NMAX; k++) H[k] = H[k - 1] + 1 / k;
+  const pts = [];                                  // [n, P(n)] for even n
+  for (let n = 2; n <= NMAX; n += 2) pts.push([n, 1 - (H[n] - H[n / 2])]);
+  const LIMIT = 1 - Math.LN2;
+
+  const M = { l: 60, r: 20, t: 15, b: 40 };
+  const cw = chart.width - M.l - M.r, ch = chart.height - M.t - M.b;
+  const XMIN = Math.log10(2), XMAX = Math.log10(NMAX);
+  const YMIN = .28, YMAX = .52;
+  const xPix = n => M.l + (Math.log10(n) - XMIN) / (XMAX - XMIN) * cw;
+  const yPix = p => M.t + (YMAX - p) / (YMAX - YMIN) * ch;
+
+  function drawChart(hoverN) {
+    cctx.clearRect(0, 0, chart.width, chart.height);
+    cctx.font = '11px Segoe UI';
+
+    // gridlines + axes
+    cctx.strokeStyle = '#2c3442'; cctx.fillStyle = '#8b93a3'; cctx.lineWidth = 1;
+    for (let p = .30; p <= .51; p += .05) {
+      cctx.beginPath(); cctx.moveTo(M.l, yPix(p)); cctx.lineTo(M.l + cw, yPix(p)); cctx.stroke();
+      cctx.textAlign = 'right'; cctx.textBaseline = 'middle';
+      cctx.fillText((p * 100).toFixed(0) + '%', M.l - 8, yPix(p));
+    }
+    for (const n of [2, 10, 100, 1000, 10000]) {
+      cctx.beginPath(); cctx.moveTo(xPix(n), M.t); cctx.lineTo(xPix(n), M.t + ch); cctx.stroke();
+      cctx.textAlign = 'center'; cctx.textBaseline = 'top';
+      cctx.fillText(n.toLocaleString(), xPix(n), M.t + ch + 8);
+    }
+    cctx.fillText('number of prisoners N', M.l + cw / 2, M.t + ch + 24);
+
+    // limit line 1 - ln 2
+    cctx.strokeStyle = '#ffd166'; cctx.setLineDash([6, 5]);
+    cctx.beginPath(); cctx.moveTo(M.l, yPix(LIMIT)); cctx.lineTo(M.l + cw, yPix(LIMIT)); cctx.stroke();
+    cctx.setLineDash([]);
+    cctx.fillStyle = '#ffd166'; cctx.textAlign = 'left'; cctx.textBaseline = 'bottom';
+    cctx.fillText('1 − ln 2 ≈ 30.69%', M.l + 8, yPix(LIMIT) - 4);
+
+    // curve
+    cctx.strokeStyle = '#5aa9ff'; cctx.lineWidth = 2;
+    cctx.beginPath();
+    pts.forEach(([n, p], i) => i ? cctx.lineTo(xPix(n), yPix(p)) : cctx.moveTo(xPix(n), yPix(p)));
+    cctx.stroke();
+
+    // hover marker
+    if (hoverN) {
+      const [n, p] = pts[hoverN / 2 - 1];
+      cctx.fillStyle = '#fff';
+      cctx.beginPath(); cctx.arc(xPix(n), yPix(p), 4, 0, 7); cctx.fill();
+      const label = `N = ${n.toLocaleString()}:  ${(p * 100).toFixed(2)}%`;
+      cctx.font = 'bold 13px Segoe UI';
+      const tw = cctx.measureText(label).width;
+      let lx = Math.min(xPix(n) + 12, M.l + cw - tw - 10), ly = Math.max(yPix(p) - 14, M.t + 14);
+      cctx.fillStyle = '#12151c'; cctx.fillRect(lx - 5, ly - 12, tw + 10, 20);
+      cctx.fillStyle = '#fff'; cctx.textAlign = 'left'; cctx.textBaseline = 'middle';
+      cctx.fillText(label, lx, ly);
+    }
+  }
+
+  chart.addEventListener('mousemove', e => {
+    const rect = chart.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (chart.width / rect.width);
+    const logn = XMIN + (x - M.l) / cw * (XMAX - XMIN);
+    let n = Math.round(Math.pow(10, logn) / 2) * 2;
+    n = Math.min(NMAX, Math.max(2, n));
+    drawChart(n);
+  });
+  chart.addEventListener('mouseleave', () => drawChart(null));
+  drawChart(null);
+
+  // ---------- setup / events ----------
+  function setup() {
+    N = parseInt(document.getElementById('nSelect').value, 10);
+    cols = Math.ceil(Math.sqrt(N));
+    cell = Math.floor(canvas.width / cols);
+    canvas.height = Math.ceil(N / cols) * cell;
+    resetSim(); updateTheory(); shuffle();
+  }
+
+  canvas.addEventListener('click', e => {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+    const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+    const i = Math.floor(y / cell) * cols + Math.floor(x / cell);
+    if (i >= 0 && i < N) walkPrisoner(i);
+  });
+  document.getElementById('nSelect').addEventListener('change', setup);
+  document.getElementById('shuffleBtn').addEventListener('click', shuffle);
+  document.getElementById('allBtn').addEventListener('click', walkAll);
+  document.getElementById('simBtn').addEventListener('click', runSim);
+  document.getElementById('simResetBtn').addEventListener('click', resetSim);
+
+  setup();
+})();
+</script>
+</body>
+</html>
