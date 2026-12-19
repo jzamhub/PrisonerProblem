@@ -1,4 +1,4 @@
-# Prisoners and Boxes Monte Carlo App for MATlAB
+# Prisoners and Boxes Monte Carlo App for MATLAB
 
 This is an interactive MATLAB&reg; app for exploring the prisoners-and-boxes problem through Monte Carlo simulation. Choose the number of boxes/prisoners (2 to 500) and the number of Monte Carlo trials, then compare the random strategy with the cycle-following strategy.
 
